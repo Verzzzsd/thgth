@@ -1,0 +1,1057 @@
+if game.GameId == 0 then
+    game:GetPropertyChangedSignal("GameId"):Wait()
+end
+if game.GameId ~= 1775919872 then
+    return
+end
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+Player = Players.LocalPlayer
+if Player == nil then
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    Player = Players.LocalPlayer
+end
+local Enabled = false
+local GuiObjects = {}
+local Settings = {
+    Doodle = {
+        Name = "None";
+        Data = {};
+    };
+    Stars = 1;
+    Trait = "Any";
+    Skin = "Any";
+    Misprint = false;
+    Chain = true;
+    AutoHeal = true;
+    AutoCatch = false;
+    BuyCapsules = false;
+    Stationary = false;
+    FastForward = true;
+    RebattlerFarm = false;
+}
+
+local Library = loadstring(game:HttpGet("https://pastebin.com/raw/QDxwCDf7", true))()
+local Packer = Player:WaitForChild("Packer")
+local Database = Packer:WaitForChild("Database")
+local DoodleInfo = require(Database:WaitForChild("DoodleInfo"))
+local Skins = require(Database:WaitForChild("Skins")).Sprites
+local Client = require(Packer:WaitForChild("Client"))
+
+local Areas = {"Route_1","006_Route2","007_Lakewood","011_Sewer","010_Route3","013_Route4","014_GraphiteLodge","017_Crossroads","018_CrystalCaverns","020_GraphiteForest","022_ForestMaze","024_Route5","028_PirateCabin","025_Sweetsville","031_CandyFactory"}
+local Rebattlers = {
+    [1] = {
+        ["Name"] = "Riley";
+        ["Chunk"] = "017_Crossroads";
+        ["Progression"] = 33;
+        ["ID"] = 39;
+    };
+    [2] = {
+        ["Name"] = "Ryan";
+        ["Chunk"] = "025_Sweetsville";
+        ["Progression"] = 51;
+        ["ID"] = 68;
+    };
+}
+local OriginalInventory = Client.Network:get("PlayerData","GetItems")
+local DoodleNames = {}
+for i,v in pairs(DoodleInfo) do
+    table.insert(DoodleNames,i)
+end
+local RaycastParams = RaycastParams.new()
+RaycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+
+local Window = Library:CreateWindow("Doodle Autofarm")
+Window:Section("Made by Aidez on V3rmillion")
+
+
+local function ChangeLocation(Location)
+    if Player.Character == nil or not Player.Character:FindFirstChild("HumanoidRootPart") then
+        error() -- LOL
+    end
+    Player.Character.HumanoidRootPart.Anchored = true
+    -- Client.Network:post("PlayerData","LoadLocation")
+    task.wait(0.1)
+    Client.Overworld.ChunkFuncs:UpdateCurrentChunk(Location)
+    task.wait(0.1)
+    if Client.CurrentChunk then
+        Client.CurrentChunk:Destroy()
+    end
+    Client.CurrentNPCs = {}
+    Client.NPC:SetLoadFalse()
+    local Chunk,Data = Client.Network:get("RequestChunk",Location,CFrame.new(0,0,0),Location)
+    task.wait(0.1)
+    Client.DataManager.RegionData = Data
+    Client.CurrentChunk = Chunk.Map:Clone()
+    Client.CurrentChunk.Parent = workspace
+    if Client.pgui:FindFirstChild("ChunkRequest") then
+        Client.Network:post("DeleteMap", Chunk.Folder)
+        task.wait(0.1)
+    end
+    -- Client.Network:post("ChangeChunk")
+    task.wait(0.1)
+    -- Client.Network:post("PlayerData","ToggleBusy",false)
+    task.wait(0.1)
+    if Client.CurrentChunk:FindFirstChild("Entrance") then
+        Player.Character.HumanoidRootPart.CFrame = Client.CurrentChunk.Entrance.CFrame
+    elseif Client.CurrentChunk:FindFirstChild("RouteSign") and Client.CurrentChunk.RouteSign:FindFirstChild("Signage") then
+        Player.Character.HumanoidRootPart.CFrame = Client.CurrentChunk.RouteSign.Signage.CFrame
+    elseif Client.Network:get("RequestChunkInfo",Location).Entrance ~= nil then
+        Player.Character.HumanoidRootPart.CFrame = Client.Network:get("RequestChunkInfo",Location).Entrance
+    else
+        error()
+    end
+    Client.Network:post("PlayerData","Unanchor",false)
+    task.wait(0.1)
+    game.Workspace.TargetFilter.MapParts:ClearAllChildren()
+    if Client.CurrentChunk:FindFirstChild("InvisWalls") then
+        Client.CurrentChunk.InvisWalls.Parent = workspace.TargetFilter.MapParts
+    end
+    if Client.CurrentChunk:FindFirstChild("Water") then
+        for i,v in pairs(Client.CurrentChunk.Water:GetChildren()) do
+            game.Workspace.Terrain:FillBlock(v.CFrame, v.Size, Enum.Material.Water)
+            v:Destroy()
+        end
+    end
+    Client.CurrentChunk = Client.CurrentChunk
+    Client.CurrentDoors = nil
+    if Client.CurrentChunk:FindFirstChild("Doors") then
+        Client.CurrentDoors = Client.CurrentChunk.Doors
+    end
+    if Client.CurrentChunk:FindFirstChild("AutoOpen") then
+        for i,v in pairs(Client.CurrentChunk.AutoOpen:GetChildren()) do
+            Client.GeometryInfo.AutomaticDoorOpen(v, v:FindFirstChild("AutoOpen").Value)
+        end
+    end
+    if Client.CurrentChunk:FindFirstChild("Temporary") then
+        for i,v in pairs(Client.CurrentChunk.Temporary:GetChildren()) do
+            v:Destroy()
+        end
+    end
+end
+
+local function Heal()
+--[[
+    local CurrentChunk = Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference
+    if CurrentChunk ~= "008_LakewoodStation" then
+        ChangeLocation("008_LakewoodStation")
+    end
+    task.wait(1)
+--]]
+    Client.Network:post("PlayerData","Heal","Lakewood")
+    task.wait(0.5)
+--[[
+    if CurrentChunk ~= "008_LakewoodStation" then
+        ChangeLocation("008_LakewoodStation")
+    end
+    ChangeLocation(CurrentChunk)
+--]]
+end
+
+local function FindEncounters(DoodleName)
+    local Evolutions = {DoodleName}
+    repeat
+        local Found = false
+        for i,v in pairs(DoodleInfo) do
+            if v["Evolve"] ~= nil and v["Evolve"]["Level"] ~= nil and v["Evolve"]["Level"]["Doodle"] ~= nil then
+                if v["Evolve"]["Level"]["Doodle"] == Evolutions[#Evolutions] then
+                    Found = true
+                    table.insert(Evolutions,i)
+                end
+            end
+        end
+        task.wait()
+    until not Found
+    for n = 1,#Evolutions do
+        for m = 1,#Areas do
+            local ChunkInfo = Client.Network:get("RequestChunkInfo",Areas[m]) -- client.Network:get("RequestChunkInfo","031_CandyFactory").Encounters.WildGrass[1]
+            if ChunkInfo["Encounters"] ~= nil then
+                for i,v in pairs(ChunkInfo["Encounters"]) do
+                    for x,y in pairs(v) do
+                        if y["Name"] ~= nil and y["Name"] == Evolutions[n] then
+                            return Areas[m],i
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function EndTurn()
+    local UpValues = getupvalues(Client.Network.BindEvent)
+    for i,v in pairs(UpValues) do
+        if typeof(v) == "table" and v["ForceEnd"] ~= nil then
+            v.ForceEnd()
+        end
+    end
+end
+
+local function GetOutDoodle()
+    local Match = nil
+    local PartyPosition
+    local MainGui = Player.PlayerGui:WaitForChild("MainGui")
+    local BattleGui = MainGui:WaitForChild("MainBattle")
+    if Client.Battle["CurrentBattle"] == nil then
+        return nil
+    end
+    local InfoHolder = BattleGui:WaitForChild("BackBox")
+    local NameLabel = InfoHolder:WaitForChild("NameLabel")
+    local LevelLabel = InfoHolder:WaitForChild("LevelLabel")
+    local HealthLabel = InfoHolder:WaitForChild("Health"):WaitForChild("HealthNumber")
+    local Party = Client.Battle.CurrentBattle["Player1Party"]
+    local MaxHealth = string.split(HealthLabel.Text,"/")
+    MaxHealth = string.gsub(MaxHealth[2]," ","")
+    MaxHealth= tonumber(MaxHealth)
+    local Level = string.gsub(LevelLabel.Text,"Lv. ","")
+    Level = tonumber(Level)
+    for i,v in pairs(Party) do
+        local HealthMatch = false
+        local NameMatch = false
+        local LevelMatch = false
+        if v.Stats.hp == MaxHealth then
+            HealthMatch = true
+        end
+        if v.Name == NameLabel.Text or v.Doodle.Nickname == NameLabel.Text then
+            NameMatch = true
+        end
+        if v.Level == Level then
+            LevelMatch = true
+        end
+        if HealthMatch and NameMatch and LevelMatch then
+            Match = v
+            PartyPosition = i
+        end
+    end
+    if Match == nil then
+        for i,v in pairs(Party) do
+            if v.Name == NameLabel.Text or v.Doodle.Nickname == NameLabel.Text then
+                Match = v
+                PartyPosition = i
+            end
+        end
+    end
+    return Match,PartyPosition
+end
+
+local function GetEnemyDoodle()
+    local Match = nil
+    local PartyPosition
+    local MainGui = Player.PlayerGui:WaitForChild("MainGui")
+    local BattleGui = MainGui:WaitForChild("MainBattle")
+
+    local InfoHolder = BattleGui:WaitForChild("FrontBox")
+    local DoodleFront = BattleGui:WaitForChild("DoodleFront")
+    local EnemySprite = DoodleFront:WaitForChild("Sprite")
+    local NameLabel = InfoHolder:WaitForChild("NameLabel")
+    local LevelLabel = InfoHolder:WaitForChild("LevelLabel")
+    local YourParty = Client.Network:get("PlayerData","GetParty")
+    local Party
+    if Client.Battle["CurrentBattle"] == nil then
+        return nil
+    end
+    if Client.Battle.CurrentBattle["Player2Party"][1].ID ~= YourParty[1].ID then
+        Party = Client.Battle.CurrentBattle["Player2Party"]
+    else
+        Party = Client.Battle.CurrentBattle["Player1Party"]
+    end
+    for i,v in pairs(Party) do
+        local NameMatch = false
+        local SpriteMatch = false
+        if v.Name == NameLabel.Text or v.Doodle.Nickname == NameLabel.Text then
+            NameMatch = true
+        end
+        if v.Info ~= nil and v.Info.FrontSprite ~= nil and string.find(v.Info.FrontSprite,EnemySprite.Image) or v.Info.FrontSprite ~= nil and v.Info.FrontSprite == EnemySprite.Image then
+            SpriteMatch = true
+        elseif v.Info ~= nil and v.Info.SFSprite ~= nil and string.find(v.Info.SFSprite,EnemySprite.Image) or v.Info.SFSprite ~= nil and v.Info.SFSprite == EnemySprite.Image then
+            SpriteMatch = true
+        end
+        if NameMatch and SpriteMatch then
+            Match = v
+            PartyPosition = i
+        end
+    end
+    if Match == nil then
+        for i,v in pairs(Party) do
+            if v.Name == NameLabel.Text or v.Doodle.Nickname == NameLabel.Text then
+                Match = v
+                PartyPosition = i
+            end
+        end
+    end
+    return Match,PartyPosition
+end
+
+local function CheckGrass()
+    RaycastParams.FilterDescendantsInstances = {Player.Character,game.Workspace.Terrain}
+    local Check = game.Workspace:Raycast(Player.Character.HumanoidRootPart.Position, Vector3.new(0,-10,0), RaycastParams)
+    if Check == nil then
+        return nil
+    elseif Check ~= nil then
+        if Client.DataManager.RegionData.Encounters ~= nil and Client.DataManager.RegionData.Encounters[Check.Instance.Name] ~= nil then
+            return Check.Instance.Name
+        else
+            local CurrentChunk = Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference
+            local ChunkInfo = Client.Network:get("RequestChunkInfo",CurrentChunk)
+            if ChunkInfo ~= nil and ChunkInfo.Encounters ~= nil and ChunkInfo.Encounters[Check.Instance.Name] ~= nil then
+                return Check.Instance.Name
+            end
+        end
+    end
+    return nil
+end
+
+local function SwitchDoodle(YourDoodle)
+    local MainGui = Player.PlayerGui:WaitForChild("MainGui")
+    local PartyGui = MainGui:WaitForChild("PartyUI")
+    local BattleGui = MainGui:WaitForChild("MainBattle")
+    local BottomBar = BattleGui:WaitForChild("BottomBar")
+    local ActionBar = BottomBar:WaitForChild("Actions")
+    local YourParty = Client.Battle.CurrentBattle["Player1Party"]
+    local SelectedDoodle = nil
+    for i,v in pairs(YourParty) do
+        if SelectedDoodle == nil and v.ID ~= nil and v.ID ~= YourDoodle.ID then
+            if PartyGui:FindFirstChild("Party"..tostring(i)) then
+                local PartyMemberHolder = PartyGui:FindFirstChild("Party"..tostring(i))
+                if PartyMemberHolder:FindFirstChild("Health") and PartyMemberHolder.Health:FindFirstChild("HealthNumber") then
+                    local CurrentHealth = string.split(PartyMemberHolder.Health.HealthNumber.Text,"/")
+                    CurrentHealth = string.gsub(CurrentHealth[1]," ","")
+                    CurrentHealth = tonumber(CurrentHealth)
+                    if CurrentHealth ~= 0 then
+                        SelectedDoodle = v
+                    end
+                end
+            end
+        end
+    end
+    Client.Network:post("ForceSwitch",{
+        ["Target"] = SelectedDoodle.ID,
+        ["ActionType"] = "ForceSwitch",
+        ["User"] = YourDoodle.ID,
+    })
+    EndTurn()
+    repeat wait() until PartyGui.Visible == false
+    task.wait(0.1)
+    BattleGui.Visible = true
+end
+
+local function UpdateTraitAndSkin()
+    if GuiObjects["SkinDropdown"] ~= nil and GuiObjects["SkinDropdown"].Object ~= nil then
+        GuiObjects["SkinDropdown"].Object.Parent.Parent:Destroy()
+    end
+    if GuiObjects["TraitDropdown"] ~= nil and GuiObjects["TraitDropdown"].Object ~= nil then
+        GuiObjects["TraitDropdown"].Object.Parent.Parent:Destroy()
+    end
+    if Settings.Doodle.Name ~= "None" then
+        local TraitsList = {"Any"}
+        local SkinsList = {"Any","No Base Skins"}
+        if DoodleInfo[Settings.Doodle.Name]["Abilities"] ~= nil then
+            for i,v in pairs(DoodleInfo[Settings.Doodle.Name]["Abilities"]) do
+               table.insert(TraitsList,v)
+            end
+        end
+        if DoodleInfo[Settings.Doodle.Name]["HiddenAbility"] ~= nil then
+            table.insert(TraitsList,DoodleInfo[Settings.Doodle.Name]["HiddenAbility"].." (HIDDEN)")
+        end
+        if Skins[Settings.Doodle.Name] ~= nil then
+            for i,v in pairs(Skins[Settings.Doodle.Name]) do
+               table.insert(SkinsList,v.Name)
+            end
+        end
+        GuiObjects.TraitDropdown = Window:Dropdown("Desired Trait",{list=TraitsList},function(Selection)
+            if typeof(Selection) == "string" then
+                local Based,Cringe = string.gsub(Selection," %(HIDDEN%)","")
+                Settings.Trait = Based
+            end
+        end)
+        GuiObjects.SkinDropdown = Window:Dropdown("Desired Skin",{list=SkinsList},function(Selection)
+            if typeof(Selection) == "string" then
+                local Based,Cringe = string.gsub(Selection," %(HIDDEN%)","")
+                Settings.Skin = Based
+            end
+        end)
+        Settings.Skin = "Any"
+        Settings.Trait = "Any"
+        GuiObjects.SkinDropdown["Object"].Text = "Any"
+        GuiObjects.TraitDropdown["Object"].Text = "Any"
+    else
+        GuiObjects.SkinDropdown = Window:Dropdown("Desired Skin",{list={"Any"}},function()end)
+        GuiObjects.TraitDropdown = Window:Dropdown("Desired Trait",{list={"Any"}},function()end)
+        Settings.Skin = "Any"
+        Settings.Trait = "Any"
+        GuiObjects.SkinDropdown["Object"].Text = "Any"
+        GuiObjects.TraitDropdown["Object"].Text = "Any"
+    end
+end
+
+GuiObjects.EnabledToggle = Window:Toggle("Enabled",{},function()
+    if Settings.Doodle.Name == "None" then
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "No Doodle!";
+            Text = "Select a doodle before starting";
+            Icon = "rbxassetid://2541869220";
+            Duration = 7;
+        })
+        return
+    end
+    if CheckGrass(Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference) == nil and Settings.Stationary then
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "No Grass / Water";
+            Text = "With stationary mode on, you need to be standing on a spot where doodles spawn";
+            Icon = "rbxassetid://2541869220";
+            Duration = 7;
+        })
+        return
+    end
+    Enabled = not Enabled
+    local TextButton = GuiObjects["EnabledToggle"]["Object"]
+    if Enabled then
+        TextButton.Text = utf8.char(10003)
+        Client.Network:post("ToggleSettings","SkipLevelUp",true)
+        repeat wait() until Client.Battle.CurrentBattle == nil
+        task.wait(0.5)
+    else
+        TextButton.Text = ""
+        Client.Network:post("ToggleSettings","SkipLevelUp",false)
+    end
+    if Enabled then
+        repeat
+            local CurrentChunk = Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference
+            if CurrentChunk == "011_RealSewer" then
+                CurrentChunk = "011_Sewer"
+            end
+            local Chunk,Grass = CurrentChunk,CheckGrass()
+            if not Settings.Stationary then
+                Chunk,Grass = FindEncounters(Settings.Doodle.Name)
+                if Chunk ~= nil and Grass ~= nil then
+                    if Chunk ~= CurrentChunk then
+                        local Loaded = pcall(ChangeLocation,Chunk)
+                        task.wait(0.1)
+                        local NewChunk = Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference
+                        if NewChunk == "011_RealSewer" then
+                           NewChunk = "011_Sewer"
+                        end
+                        if not Loaded or NewChunk ~= Chunk then
+                            Enabled = false
+                            GuiObjects["EnabledToggle"]["Object"].Text = ""
+                            game.StarterGui:SetCore("SendNotification", {
+                                Title = "Chunk failed to load";
+                                Text = "You may not have the area unlocked yet. ("..Chunk..")";
+                                Icon = "rbxassetid://2541869220";
+                                Duration = 7;
+                            })
+                            wait(1)
+                            pcall(ChangeLocation,"004_PlayerHouse")
+                            return
+                        end
+                    end
+                end
+            end
+            task.wait()
+            if Settings.AutoHeal and Enabled then
+                local NeedHeal = false
+                local Party = Client.Network:get("PlayerData","GetParty")
+                for i,v in pairs(Party) do
+                    if v.currenthp ~= nil and v.hp ~= nil and v.currenthp ~= hp then
+                        NeedHeal = true
+                    end
+                end
+                if NeedHeal then
+                    Heal()
+                end
+                task.wait()
+            end
+            if Settings.BuyCapsules and Enabled then
+                local Items = Client.Network:get("PlayerData","GetItems")
+                for i,v in pairs(OriginalInventory.Capsules) do
+                    if Items.Capsules[i] ~= nil and Items.Capsules[i].Amount < v.Amount then
+                        Client.Network:get("PurchaseItem", i, v.Amount - Items.Capsules[i].Amount)
+                    elseif Items.Capsules[i] == nil then
+                        Client.Network:get("PurchaseItem", i, v.Amount)
+                    end
+                end
+                task.wait()
+            end
+            if Chunk ~= nil and Grass ~= nil and Enabled then -- now for the hard part
+                Client.Battle.WildBattIe(nil,nil,Grass)
+                local MainGui = Player.PlayerGui:WaitForChild("MainGui")
+                local PartyGui = MainGui:WaitForChild("PartyUI")
+                local BattleGui = MainGui:WaitForChild("MainBattle")
+                local BottomBar = BattleGui:WaitForChild("BottomBar")
+                local ActionBar = BottomBar:WaitForChild("Actions")
+                repeat task.wait() until Client.Battle.CurrentBattle ~= nil
+                repeat task.wait() until ActionBar.Visible == true
+                task.wait(0.2)
+                local YourDoodle,PartyPosition = GetOutDoodle()
+                local EnemyDoodle = Client.Battle.CurrentBattle["Player2Party"][1]
+                task.wait(0.2)
+                if EnemyDoodle.Name == Settings.Doodle.Name or EnemyDoodle.RealName == Settings.Doodle.Name then
+                    local StarMatch = false
+                    local TraitMatch = false
+                    local SkinMatch = false
+                    local MisprintMatch = false
+                    if EnemyDoodle.Star >= Settings.Stars then
+                        StarMatch = true
+                    end
+                    if Settings.Trait == "Any" or EnemyDoodle.Ability == Settings.Trait or EnemyDoodle["Doodle"] ~= nil and EnemyDoodle.Doodle.Ability == Settings.Trait then
+                        TraitMatch = true
+                    end
+                    if Settings.Skin == "Any" or Settings.Skin == "No Base Skins" or EnemyDoodle.Skin ~= 0 and Skins[Settings.Doodle.Name][EnemyDoodle.Skin].Name == Settings.Skin or EnemyDoodle["Doodle"] ~= nil and EnemyDoodle.Skin ~= 0 and Skins[Settings.Doodle.Name][EnemyDoodle.Doodle.Skin].Name == Settings.Skin then
+                        if Settings.Skin == "No Base Skins" and EnemyDoodle.Skin ~= 0 then
+                            SkinMatch = true
+                        elseif Settings.Skin == "Any" then
+                            SkinMatch = true
+                        elseif Settings.Skin ~= "No Base Skins" and Settings.Skin ~= "Any" then
+                            SkinMatch = true
+                        end
+                    end
+                    if Settings.Misprint == false or Settings.Misprint == true and EnemyDoodle.Shiny == true or EnemyDoodle["Doodle"] ~= nil and Settings.Misprint == true and EnemyDoodle.Doodle.Shiny == true then
+                        MisprintMatch = true
+                    end
+                    if StarMatch and TraitMatch and SkinMatch and MisprintMatch then
+                        if Settings.AutoCatch == false then
+                            Enabled = false
+                            GuiObjects["EnabledToggle"]["Object"].Text = ""
+                        else
+                            repeat
+                                repeat wait() until ActionBar.Visible == true or PartyGui.Visible == true or Client.Battle.CurrentBattle == nil
+                                task.wait(0.5)
+                                local YourDoodle
+                                local EnemyDoodle
+                                if Client.Battle.CurrentBattle ~= nil then
+                                    YourDoodle = GetOutDoodle()
+                                    EnemyDoodle = Client.Battle.CurrentBattle["Player2Party"][1]
+                                end
+                                if PartyGui.Visible == true and Client.Battle.CurrentBattle ~= nil and Enabled then
+                                    SwitchDoodle(YourDoodle)
+                                elseif ActionBar.Visible == true and Client.Battle.CurrentBattle ~= nil and Enabled then
+                                    local Items = Client.Network:get("PlayerData","GetItems")
+                                    local SelectedCapsule = nil
+                                    if Items.Capsules["Polkadot Capsule"] ~= nil and Items.Capsules["Polkadot Capsule"].Amount ~= 0 then
+                                        SelectedCapsule = "Polkadot Capsule"
+                                    elseif Items.Capsules["Striped Capsule"] ~= nil and Items.Capsules["Striped Capsule"].Amount ~= 0 then
+                                        SelectedCapsule = "Striped Capsule"
+                                    elseif Items.Capsules["Basic Capsule"] ~= nil and Items.Capsules["Basic Capsule"].Amount ~= 0 then
+                                        SelectedCapsule = "Basic Capsule"
+                                    end
+                                    Client.Network:post("BattleAction",{
+                                        [1] = {
+                                            ["ActionType"] = "Item",
+                                            ["Action"] = SelectedCapsule,
+                                            ["User"] = YourDoodle.ID
+                                        }
+                                    })
+                                    ActionBar.Visible = false
+                                    task.wait(0.1)
+                                    EndTurn()
+                                    repeat wait() until ActionBar.Visible == false
+                                end
+                            until Client.Battle.CurrentBattle == nil or Enabled == false
+                            if not Settings.KeepFarming then
+                                Enabled = false
+                                GuiObjects["EnabledToggle"]["Object"].Text = ""
+                            end
+                        end
+                    elseif Settings.Chain == true then
+                        repeat
+                            repeat wait() until ActionBar.Visible == true or PartyGui.Visible == true or BottomBar:FindFirstChild("No") and BottomBar.No.Visible == true or MainGui.NPCTalk.Visible == true or Client.Battle.CurrentBattle == nil
+                            task.wait(0.5)
+                            local YourDoodle
+                            local EnemyDoodle
+                            if Client.Battle.CurrentBattle ~= nil then
+                                YourDoodle = GetOutDoodle()
+                                EnemyDoodle = GetEnemyDoodle()
+                            end
+                            if MainGui.NPCTalk.Visible == true and MainGui.NPCTalk:FindFirstChild("Choice") and MainGui.NPCTalk.Choice:FindFirstChild("Yes") and MainGui.NPCTalk.Choice:FindFirstChild("No") and MainGui.NPCTalk:FindFirstChild("Next") and MainGui.NPCTalk:FindFirstChild("Talk") then
+                                if MainGui.NPCTalk.Choice.Visible == true and string.find(MainGui.NPCTalk.Talk.Text, "evolve") then
+                                    firesignal(MainGui.NPCTalk.Choice.Yes.MouseButton1Click)
+                                    firesignal(MainGui.NPCTalk.Choice.Yes.MouseButton1Down)
+                                    firesignal(MainGui.NPCTalk.Choice.Yes.MouseButton1Up)
+                                elseif MainGui.NPCTalk.Choice.Visible == true and string.find(MainGui.NPCTalk.Talk.Text, "learn") then
+                                    firesignal(MainGui.NPCTalk.Choice.No.MouseButton1Click)
+                                    firesignal(MainGui.NPCTalk.Choice.No.MouseButton1Down)
+                                    firesignal(MainGui.NPCTalk.Choice.No.MouseButton1Up)
+                                else
+                                    for i,v in pairs(MainGui.NPCTalk:GetDescendants()) do
+                                        if v:IsA("ImageButton") and v.Name ~= "Yes" and v.Name ~= "No" then
+                                            firesignal(v.MouseButton1Click)
+                                        end
+                                    end
+                                end
+                                task.wait(0.5)
+                            elseif BottomBar:FindFirstChild("No") and BottomBar.No.Visible == true then
+                                BottomBar.No.Visible = false
+                                BottomBar.Yes.Visible = false
+                                local CurrentParty = Client.Network:get("PlayerData","GetParty")
+                                for i = 1,#CurrentParty do
+                                    Client.Network:get("RemoveExtraMove",CurrentParty[i].ID,true)
+                                    Client.MoveLearn:Fire()
+                                    EndTurn()
+                                end
+                                task.wait(0.3)
+                            elseif PartyGui.Visible == true and Client.Battle.CurrentBattle ~= nil and Enabled then
+                                SwitchDoodle(YourDoodle)
+                            elseif ActionBar.Visible == true and Client.Battle.CurrentBattle ~= nil and Enabled then
+                                local BestMatchup = nil
+                                local HighestMultiplier = -100
+                                for i,v in pairs(YourDoodle.Moves) do
+                                    local MoveData = Client.ClientDatabase:GetMoveData(v.Name)
+                                    local MoveType = MoveData.Type
+                                    local Multiplier,Message = Client.Typings:GetEffectiveness(YourDoodle, EnemyDoodle, MoveType)
+                                    if MoveData.Power ~= nil and Multiplier > HighestMultiplier then
+                                        HighestMultiplier = Multiplier
+                                        BestMatchup = v.Name
+                                    end
+                                end
+                                if BestMatchup ~= nil and Enabled then
+                                    Client.Network:post("BattleAction",{
+                                        [1] = {
+                                            ["Target"] = EnemyDoodle.ID,
+                                            ["ActionType"] = "Attack",
+                                            ["Action"] = BestMatchup,
+                                            ["User"] = YourDoodle.ID,
+                                        };
+                                    })
+                                elseif BestMatchup == nil and Enabled then
+                                    Client.Network:post("BattleAction",{
+                                        [1] = {
+                                            ["Target"] = EnemyDoodle.ID,
+                                            ["ActionType"] = "Attack",
+                                            ["Action"] = YourDoodle.Moves[math.random(1,#YourDoodle.Moves)].Name,
+                                            ["User"] = YourDoodle.ID,
+                                        };
+                                    })
+                                end
+                                ActionBar.Visible = false
+                                task.wait(0.1)
+                                EndTurn()
+                                repeat wait() until ActionBar.Visible == false
+                            end
+                        until Client.Battle.CurrentBattle == nil or Enabled == false
+                    else
+                        repeat
+                            repeat wait() until ActionBar.Visible == true or PartyGui.Visible == true or Client.Battle.CurrentBattle == nil
+                            task.wait(0.3)
+                            if PartyGui.Visible == true and Client.Battle.CurrentBattle ~= nil and Enabled then
+                                local YourDoodle,PartyPosition = GetOutDoodle()
+                                SwitchDoodle(YourDoodle)
+                            elseif PartyGui.Visible == false and Client.Battle.CurrentBattle ~= nil and Enabled then
+                                Client.Network:post("BattleAction",{
+                                    [1] = {
+                                        ["Target"] = "RunAway";
+                                        ["ActionType"] = "Run";
+                                        ["User"] = YourDoodle.ID;
+                                    };
+                                })
+                                task.wait()
+                                EndTurn()
+                                task.wait() 
+                                ActionBar.Visible = false
+                            end
+                        until Client.Battle.CurrentBattle == nil or Enabled == false
+                    end
+                else
+                    repeat
+                        repeat wait() until ActionBar.Visible == true or PartyGui.Visible == true or Client.Battle.CurrentBattle == nil
+                        task.wait(0.3)
+                        if PartyGui.Visible == true and Client.Battle.CurrentBattle ~= nil and Enabled then
+                            local YourDoodle,PartyPosition = GetOutDoodle()
+                            SwitchDoodle(YourDoodle)
+                        elseif PartyGui.Visible == false and Client.Battle.CurrentBattle ~= nil and Enabled then
+                            Client.Network:post("BattleAction",{
+                                [1] = {
+                                    ["Target"] = "RunAway";
+                                    ["ActionType"] = "Run";
+                                    ["User"] = YourDoodle.ID;
+                                };
+                            })
+                            task.wait()
+                            EndTurn()
+                            task.wait() 
+                            ActionBar.Visible = false
+                        end
+                    until Client.Battle.CurrentBattle == nil or Enabled == false
+                end
+            end
+            task.wait(3)
+        until not Enabled
+    end
+end)
+
+GuiObjects.RebattlerFarmToggle = Window:Toggle("Rebattler Farm",{},function()
+    Settings.RebattlerFarm = not Settings.RebattlerFarm
+    local TextButton = GuiObjects["RebattlerFarmToggle"]["Object"]
+    if Settings.RebattlerFarm then
+        TextButton.Text = utf8.char(10003)
+        Enabled = false
+        GuiObjects["EnabledToggle"]["Object"].Text = ""
+        Client.Network:post("ToggleSettings","SkipLevelUp",true)
+        repeat wait() until Client.Battle.CurrentBattle == nil
+        task.wait(0.5)
+    else
+        TextButton.Text = ""
+        Client.Network:post("ToggleSettings","SkipLevelUp",false)
+    end
+    if Settings.RebattlerFarm == true then
+        repeat
+            local CurrentChunk = Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference
+            local Progression = Client.Network:get("PlayerData","GetProgression")
+            local ToBattle = nil
+            for i = 1,#Rebattlers do
+                if Progression[tostring(Rebattlers[i].Progression)] ~= nil then
+                    ToBattle = Rebattlers[i]
+                end
+            end
+            if ToBattle == nil then
+                Settings.RebattlerFarm = false
+                GuiObjects["RebattlerFarmToggle"]["Object"].Text = ""
+                game.StarterGui:SetCore("SendNotification", {
+                    Title = "No Rebattlers!";
+                    Text = "You have no rebattlers unlocked. Progress to the crossroads or von sweetville!";
+                    Icon = "rbxassetid://2541869220";
+                    Duration = 7;
+                })
+                return
+            end
+            if CurrentChunk ~= ToBattle.Chunk then
+                local Loaded = pcall(ChangeLocation,ToBattle.Chunk)
+                task.wait(0.1)
+                local NewChunk = Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference
+                if not Loaded or NewChunk ~= ToBattle.Chunk then
+                    Settings.RebattlerFarm = false
+                    GuiObjects["RebattlerFarmToggle"]["Object"].Text = ""
+                    game.StarterGui:SetCore("SendNotification", {
+                        Title = "Chunk failed to load";
+                        Text = "You may not have the area unlocked yet. ("..ToBattle.Chunk..")";
+                        Icon = "rbxassetid://2541869220";
+                        Duration = 7;
+                    })
+                    wait(1)
+                    pcall(ChangeLocation,"004_PlayerHouse")
+                    return
+                end
+            end
+            task.wait()
+            if Settings.AutoHeal and Settings.RebattlerFarm then
+                local NeedHeal = false
+                local Party = Client.Network:get("PlayerData","GetParty")
+                for i,v in pairs(Party) do
+                    if v.currenthp ~= nil and v.hp ~= nil and v.currenthp ~= hp then
+                        NeedHeal = true
+                    end
+                end
+                if NeedHeal then
+                    Heal()
+                end
+                task.wait()
+            end
+            if Settings.BuyCapsules and Settings.RebattlerFarm then
+                local Items = Client.Network:get("PlayerData","GetItems")
+                for i,v in pairs(OriginalInventory.Capsules) do
+                    if Items.Capsules[i] ~= nil and Items.Capsules[i].Amount < v.Amount then
+                        Client.Network:get("PurchaseItem", i, v.Amount - Items.Capsules[i].Amount)
+                    elseif Items.Capsules[i] == nil then
+                        Client.Network:get("PurchaseItem", i, v.Amount)
+                    end
+                end
+                task.wait()
+            end
+            if Settings.RebattlerFarm and ToBattle ~= nil and game.Workspace:FindFirstChild(ToBattle.Chunk) and game.Workspace[ToBattle.Chunk]:FindFirstChild("NPC") and game.Workspace[ToBattle.Chunk].NPC:FindFirstChild(ToBattle.Name) then
+                Client.Battle:TrainerBattle(ToBattle.ID,game.Workspace[ToBattle.Chunk].NPC:FindFirstChild(ToBattle.Name))
+                local MainGui = Player.PlayerGui:WaitForChild("MainGui")
+                local PartyGui = MainGui:WaitForChild("PartyUI")
+                local BattleGui = MainGui:WaitForChild("MainBattle")
+                local BottomBar = BattleGui:WaitForChild("BottomBar")
+                local ActionBar = BottomBar:WaitForChild("Actions")
+                repeat task.wait() until Client.Battle.CurrentBattle ~= nil
+                repeat task.wait() until ActionBar.Visible == true
+                task.wait(0.2)
+                local YourDoodle,PartyPosition = GetOutDoodle()
+                local EnemyDoodle = GetEnemyDoodle()
+                task.wait(0.2)
+                repeat
+                    repeat wait() until ActionBar.Visible == true or PartyGui.Visible == true or BottomBar:FindFirstChild("No") and BottomBar.No.Visible == true or MainGui.NPCTalk.Visible == true or Client.Battle.CurrentBattle == nil
+                    task.wait(0.5)
+                    local YourDoodle
+                    local EnemyDoodle
+                    if Client.Battle.CurrentBattle ~= nil then
+                        YourDoodle = GetOutDoodle()
+                        EnemyDoodle = GetEnemyDoodle()
+                    end
+                    if MainGui.NPCTalk.Visible == true and MainGui.NPCTalk:FindFirstChild("Choice") and MainGui.NPCTalk.Choice:FindFirstChild("Yes") and MainGui.NPCTalk.Choice:FindFirstChild("No") and MainGui.NPCTalk:FindFirstChild("Next") and MainGui.NPCTalk:FindFirstChild("Talk") then
+                        if MainGui.NPCTalk.Choice.Visible == true and string.find(MainGui.NPCTalk.Talk.Text, "evolve") then
+                            firesignal(MainGui.NPCTalk.Choice.Yes.MouseButton1Click)
+                            firesignal(MainGui.NPCTalk.Choice.Yes.MouseButton1Down)
+                            firesignal(MainGui.NPCTalk.Choice.Yes.MouseButton1Up)
+                        elseif MainGui.NPCTalk.Choice.Visible == true and string.find(MainGui.NPCTalk.Talk.Text, "learn") then
+                            firesignal(MainGui.NPCTalk.Choice.No.MouseButton1Click)
+                            firesignal(MainGui.NPCTalk.Choice.No.MouseButton1Down)
+                            firesignal(MainGui.NPCTalk.Choice.No.MouseButton1Up)
+                        else
+                            for i,v in pairs(MainGui.NPCTalk:GetDescendants()) do
+                                if v:IsA("ImageButton") and v.Name ~= "Yes" and v.Name ~= "No" then
+                                    firesignal(v.MouseButton1Click)
+                                end
+                            end
+                        end
+                        task.wait(0.5)
+                    elseif BottomBar:FindFirstChild("No") and BottomBar.No.Visible == true then
+                        BottomBar.No.Visible = false
+                        BottomBar.Yes.Visible = false
+                        local CurrentParty = Client.Network:get("PlayerData","GetParty")
+                        for i = 1,#CurrentParty do
+                            Client.Network:get("RemoveExtraMove",CurrentParty[i].ID,true)
+                            Client.MoveLearn:Fire()
+                            EndTurn()
+                        end
+                        task.wait(0.3)
+                    elseif PartyGui.Visible == true and Client.Battle.CurrentBattle ~= nil and Settings.RebattlerFarm then
+                        SwitchDoodle(YourDoodle)
+                    elseif ActionBar.Visible == true and Client.Battle.CurrentBattle ~= nil and Settings.RebattlerFarm then
+                        local BestMatchup = nil
+                        local HighestMultiplier = -100
+                        for i,v in pairs(YourDoodle.Moves) do
+                            local MoveData = Client.ClientDatabase:GetMoveData(v.Name)
+                            local MoveType = MoveData.Type
+                            local Multiplier,Message = Client.Typings:GetEffectiveness(YourDoodle, EnemyDoodle, MoveType)
+                            if MoveData.Power ~= nil and Multiplier > HighestMultiplier then
+                                HighestMultiplier = Multiplier
+                                BestMatchup = v.Name
+                            end
+                        end
+                        if BestMatchup ~= nil and Settings.RebattlerFarm then
+                            Client.Network:post("BattleAction",{
+                                [1] = {
+                                    ["Target"] = EnemyDoodle.ID,
+                                    ["ActionType"] = "Attack",
+                                    ["Action"] = BestMatchup,
+                                    ["User"] = YourDoodle.ID,
+                                };
+                            })
+                        elseif BestMatchup == nil and Settings.RebattlerFarm then
+                            Client.Network:post("BattleAction",{
+                                [1] = {
+                                    ["Target"] = EnemyDoodle.ID,
+                                    ["ActionType"] = "Attack",
+                                    ["Action"] = YourDoodle.Moves[math.random(1,#YourDoodle.Moves)].Name,
+                                    ["User"] = YourDoodle.ID,
+                                };
+                            })
+                        end
+                        ActionBar.Visible = false
+                        task.wait(0.1)
+                        EndTurn()
+                        repeat wait() until ActionBar.Visible == false
+                    end
+                until Client.Battle.CurrentBattle == nil or Settings.RebattlerFarm == false
+            end
+            task.wait(0.5)
+        until Settings.RebattlerFarm == false
+    end
+end)
+GuiObjects["RebattlerFarmToggle"]["Object"].Text = ""
+
+Window:Section("Autofarm Options")
+
+GuiObjects.ChainToggle = Window:Toggle("Build Chain",{},function()
+    Settings.Chain = not Settings.Chain
+    local TextButton = GuiObjects["ChainToggle"]["Object"]
+    if Settings.Chain then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+GuiObjects["ChainToggle"]["Object"].Text = utf8.char(10003)
+
+GuiObjects.AutoHealToggle = Window:Toggle("Auto Heal Doodles",{},function()
+    Settings.AutoHeal = not Settings.AutoHeal
+    local TextButton = GuiObjects["AutoHealToggle"]["Object"]
+    if Settings.AutoHeal then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+GuiObjects["AutoHealToggle"]["Object"].Text = utf8.char(10003)
+
+GuiObjects.AutoCatchToggle = Window:Toggle("Try to Catch Matches",{},function()
+    Settings.AutoCatch = not Settings.AutoCatch
+    local TextButton = GuiObjects["AutoCatchToggle"]["Object"]
+    if Settings.AutoCatch then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+GuiObjects["AutoCatchToggle"]["Object"].Text = ""
+
+GuiObjects.BuyCapsulesToggle = Window:Toggle("Auto Buy Capsules",{},function()
+    Settings.BuyCapsules = not Settings.BuyCapsules
+    local TextButton = GuiObjects["BuyCapsulesToggle"]["Object"]
+    if Settings.BuyCapsules then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+GuiObjects["BuyCapsulesToggle"]["Object"].Text = ""
+
+GuiObjects.KeepFarmingToggle = Window:Toggle("Don't Stop Catching",{},function()
+    Settings.KeepFarming = not Settings.KeepFarming
+    local TextButton = GuiObjects["KeepFarmingToggle"]["Object"]
+    if Settings.KeepFarming then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+GuiObjects["KeepFarmingToggle"]["Object"].Text = ""
+
+GuiObjects.StationaryToggle = Window:Toggle("Only Farm in Current Spot",{},function()
+    Settings.Stationary = not Settings.Stationary
+    local TextButton = GuiObjects["StationaryToggle"]["Object"]
+    if Settings.Stationary then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+GuiObjects["StationaryToggle"]["Object"].Text = ""
+
+GuiObjects.FastForwardToggle = Window:Toggle("Fast Forward",{},function()
+    Settings.FastForward = not Settings.FastForward
+    local TextButton = GuiObjects["FastForwardToggle"]["Object"]
+    if Settings.FastForward then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+GuiObjects["FastForwardToggle"]["Object"].Text = utf8.char(10003)
+
+Window:Section("Catch Options")
+
+GuiObjects.StarSlider = Window:Slider("Minimum Stars",{min=1,max=6},function(Amount)
+    if tonumber(Amount) == 6 and Settings.Stars ~= 6 then
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "Warning";
+            Text = "6 Stars will only appear after you've done the specified doodle's quest. If you haven't done it, they won't appear";
+            Icon = "rbxassetid://2541869220";
+            Duration = 15;
+        })
+    end
+    Settings.Stars = tonumber(Amount)
+end)
+
+GuiObjects.MisprintToggle = Window:Toggle("Only Catch Misprints",{},function()
+    Settings.Misprint = not Settings.Misprint
+    local TextButton = GuiObjects["MisprintToggle"]["Object"]
+    if Settings.Misprint then
+        TextButton.Text = utf8.char(10003)
+    else
+        TextButton.Text = ""
+    end
+end)
+
+GuiObjects.DoodleSelection = Window:SearchBox("Doodle to Catch",{list=DoodleNames},function(Input)
+    local TextBox = GuiObjects["DoodleSelection"]["Object"]
+    if DoodleInfo[Input] ~= nil then
+        Settings.Doodle = {
+            Name = Input;
+            Data = DoodleInfo[Input];
+        }
+        local IsMythic = false
+        for i,v in pairs(DoodleInfo) do
+            if i == Input and v["Roulette"] ~= nil and v["Roulette"] == "Legendary" then
+                Settings.Stationary = true
+                GuiObjects["StationaryToggle"]["Object"].Text = utf8.char(10003)
+                game.StarterGui:SetCore("SendNotification", {
+                    Title = "Stationary Mode ON";
+                    Text = "The Doodle you've selected is a mythic. Stationary Mode is now on.";
+                    Icon = "rbxassetid://2541869220";
+                    Duration = 7;
+                })
+            end
+        end
+    end
+    if Input == "None" or DoodleInfo[Input] == nil then
+        TextBox.Text = ""
+        Settings.Doodle = {
+            Name = "None";
+            Data = {};
+        };
+        Enabled = false
+        GuiObjects["EnabledToggle"]["Object"].Text = ""
+    end
+    UpdateTraitAndSkin()
+end)
+
+UpdateTraitAndSkin()
+
+for i,v in pairs(getconnections(game:GetService("Players").LocalPlayer.Idled)) do
+    v:Disable()
+end
+
+repeat wait() until Client.Utilities ~= nil and Client.Utilities.Halt ~= nil
+
+Client.Utilities.Halt = function(ToWait)
+    if Settings.FastForward == true and Player.PlayerGui:FindFirstChild("MainGui") and Player.PlayerGui.MainGui:FindFirstChild("MainBattle") and Player.PlayerGui.MainGui.MainBattle.Visible == true then
+        if Enabled or Settings.RebattlerFarm then
+            if ToWait ~= 0.033 and ToWait ~= 0.26 and ToWait ~= 0.2 and ToWait ~= 0.6 and ToWait ~= 1 then
+                if Settings.RebattlerFarm then
+                    task.wait(0.025)
+                else
+                    task.wait()
+                end
+            end
+            return
+        end
+    end
+    if Settings.FastForward == true then
+        if Enabled or Settings.RebattlerFarm then
+            if ToWait ~= nil and ToWait >= 2 then
+                ToWait = 0.01
+            end
+        end
+    end
+    if ToWait == nil then
+        ToWait = 0.03
+    end
+    task.wait(ToWait)
+end
+
+Client.Camera.Zoom = function()
+    if Settings.FastForward == true then
+        if Enabled or Settings.RebattlerFarm then
+            return
+        end
+    end
+    for i = 70, 120, 2 do
+        game.Workspace.CurrentCamera.FieldOfView = i
+        task.wait(0.03)
+    end
+    for i = 110, 10, -10 do
+        game.Workspace.CurrentCamera.FieldOfView = i
+        task.wait(0.03)
+    end
+end
+
+
+--[[
+
+local Client = require(game:GetService("Players").LocalPlayer.Packer.Client)
+
+local location = Client.DataManager.RegionData.ChunkName or Client.DataManager.RegionData.Reference
+Client.Battle.WildBattIe(Client)
+
+for i,v in pairs(client.Battle.CurrentBattle["Player2Party"][1]["Doodle"]) do
+    print(i,v)
+end
+
+game:GetService("Players")["Aidez_V3rmillion"].PlayerGui.Sign.Background.Scroll.SignDoodle
+
+--]]
